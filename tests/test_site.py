@@ -73,28 +73,48 @@ class PublicationTests(unittest.TestCase):
         serial = next(w for w in works if w.slug == 'ship-without-a-front')
         self.assertEqual(len(finished.stories), 3)
         self.assertFalse(finished.ongoing)
-        self.assertTrue(serial.ongoing)
-        last = serial.stories[-1]
-        additional = replace(last, slug='999_test_next_episode', episode=last.episode + 1,
-                             sequence_label='999', title=last.series + ' 次話「試験」')
-        insert_at = stories.index(last) + 1
-        updated = build_site.collect_works(stories[:insert_at] + [additional] + stories[insert_at:])
-        self.assertEqual(len(updated), len(works))
-        new_serial = next(w for w in updated if w.slug == serial.slug)
-        self.assertEqual(len(new_serial.stories), len(serial.stories) + 1)
-        last_page = build_site.story_page(last, new_serial, updated)
+        self.assertEqual(finished.status, '完結 · 全3編')
+        self.assertTrue(serial.episodic)
+
+        # A new episode series stays ongoing without a catalog entry.
+        first = replace(serial.stories[0], slug='998_test_first_episode', sequence_label='998',
+                        series='試験連載', title='試験連載 第一話「試験」', episode=1)
+        additional = replace(first, slug='999_test_next_episode', sequence_label='999',
+                             title='試験連載 第二話「試験」', episode=2)
+        work, = build_site.collect_works([first])
+        self.assertTrue(work.serial)
+        self.assertEqual(work.status, '連載中 · 1話まで公開')
+        updated = build_site.collect_works([first, additional])
+        new_serial, = updated
+        self.assertTrue(new_serial.ongoing)
+        self.assertEqual(new_serial.stories, [first, additional])
+        last_page = build_site.story_page(first, new_serial, updated)
         self.assertIn('href="999_test_next_episode.html"', last_page)
         self.assertNotIn('公開されている話は、ここまで', last_page)
-
-    def test_latest_is_ongoing_and_finished_story_is_finished(self):
-        stories = [manuscripts.load_story(p) for p in sorted((ROOT / 'stories').glob('*.md'))]
-        serial = next(w for w in build_site.collect_works(stories) if w.slug == 'ship-without-a-front')
-        latest = (self.site / f'stories/{serial.stories[-1].slug}.html').read_text(encoding='utf-8')
-        finished = (self.site / 'stories/015_my_own_work_part_3.html').read_text(encoding='utf-8')
+        latest = build_site.story_page(additional, new_serial, updated)
         self.assertIn('公開されている話は、ここまで', latest)
         self.assertNotIn('class="end-mark"', latest)
+        self.assertIn('最新話を読む', build_site.work_page(new_serial))
+
+    def test_completed_episodic_work_keeps_chapters_and_ends(self):
+        stories = [manuscripts.load_story(p) for p in sorted((ROOT / 'stories').glob('*.md'))]
+        serial = next(w for w in build_site.collect_works(stories) if w.slug == 'ship-without-a-front')
+        self.assertFalse(serial.ongoing)
+        self.assertEqual(serial.status, f'完結 · 全{len(serial.stories)}話')
+        home = (self.site / 'index.html').read_text(encoding='utf-8')
+        contents = (self.site / serial.href).read_text(encoding='utf-8')
+        latest = (self.site / f'stories/{serial.stories[-1].slug}.html').read_text(encoding='utf-8')
+        finished = (self.site / 'stories/015_my_own_work_part_3.html').read_text(encoding='utf-8')
+        self.assertIn(serial.status, home)
+        self.assertIn('第一話から読む', home)
+        self.assertIn(f'class="latest-link" href="stories/{serial.stories[-1].slug}.html"><span>最終話', home)
+        self.assertIn(serial.status, contents)
+        self.assertIn('最終話を読む', contents)
+        self.assertIn(f'<p class="end-mark">{serial.status}</p>', latest)
+        self.assertIn('この話の中で', latest)
+        self.assertNotIn('公開されている話は、ここまで', latest)
+        self.assertNotIn('class="next-story', latest)
         self.assertIn('class="end-mark"', finished)
-        self.assertNotIn('次の話:', finished)
 
     def test_404_uses_public_base_at_any_depth(self):
         html = (self.site / '404.html').read_text(encoding='utf-8')

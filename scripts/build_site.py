@@ -31,11 +31,16 @@ class Work:
     description: str
     genre: str
     stories: list
-    ongoing: bool
+    episodic: bool
+    completed: bool
+
+    @property
+    def ongoing(self):
+        return self.episodic and not self.completed
 
     @property
     def serial(self):
-        return len(self.stories) > 1 or self.ongoing
+        return len(self.stories) > 1 or self.episodic
 
     @property
     def href(self):
@@ -46,10 +51,16 @@ class Work:
         return sum(s.reading_minutes for s in self.stories)
 
     @property
+    def chapter_unit(self):
+        return '話' if self.episodic else '編'
+
+    @property
     def status(self):
         if self.ongoing:
             return f'連載中 · {len(self.stories)}話まで公開'
-        return f'完結 · 全{len(self.stories)}編' if self.serial else '短編'
+        if self.serial:
+            return f'完結 · 全{len(self.stories)}{self.chapter_unit}'
+        return '短編'
 
 
 def collect_works(stories):
@@ -63,7 +74,7 @@ def collect_works(stories):
         works.append(Work(editorial.get('slug', first.slug), entry.title,
                           editorial.get('description', first.description),
                           editorial.get('genre', '小説'), stories[start:start + entry.part_count],
-                          entry.series_kind == 'episode'))
+                          entry.series_kind == 'episode', editorial.get('completed') is True))
     return works
 
 
@@ -150,7 +161,8 @@ def home(works):
     first, latest = featured.stories[0], featured.stories[-1]
     short_count = sum(not w.serial for w in works)
     rows = '\n'.join(work_row(w, i) for i, w in enumerate(reversed(works), 1))
-    latest_link = f'''<a class="latest-link" href="stories/{latest.slug}.html"><span>最新話 · 約{latest.reading_minutes}分</span><strong>{e(chapter_title(latest))}</strong>{arrow()}</a>''' if featured.ongoing else ''
+    last_label = '最新話' if featured.ongoing else '最終話'
+    latest_link = f'''<a class="latest-link" href="stories/{latest.slug}.html"><span>{last_label} · 約{latest.reading_minutes}分</span><strong>{e(chapter_title(latest))}</strong>{arrow()}</a>''' if featured.episodic else ''
     return page('Mini Novels', f'''
     <div class="shell">{continue_slot('')}
       <section class="home-feature" aria-labelledby="featured-title">
@@ -158,7 +170,7 @@ def home(works):
           <div class="feature-caption"><span class="eyebrow">{e(featured.genre)} / {e(featured.status)}</span><span class="feature-index" aria-hidden="true">01 —</span></div>
           <h1 id="featured-title">{cover_title(featured.title)}</h1>
           <p class="feature-description">{e(featured.description)}</p>
-          <div class="feature-actions"><a class="button primary" href="stories/{first.slug}.html">{'第一話から読む' if featured.ongoing else 'はじめから読む'} <span aria-hidden="true">→</span></a>
+          <div class="feature-actions"><a class="button primary" href="stories/{first.slug}.html">{'第一話から読む' if featured.episodic else 'はじめから読む'} <span aria-hidden="true">→</span></a>
           <a class="text-link" href="{featured.href}">作品の目次 {arrow()}</a></div>
         </div>
         <aside class="feature-side"><div class="opening"><span class="eyebrow">物語のはじまり</span>
@@ -179,14 +191,15 @@ def home(works):
 def work_page(work):
     first, latest = work.stories[0], work.stories[-1]
     rows = '\n'.join(f'''<li><a href="../stories/{s.slug}.html"><span class="chapter-number">{i:02d}</span><span class="chapter-name">{e(chapter_title(s))}</span><span class="chapter-time">約{s.reading_minutes}分 <span aria-hidden="true">→</span></span></a></li>''' for i, s in enumerate(work.stories, 1))
-    latest_link = f'<a class="text-link" href="../stories/{latest.slug}.html">最新話を読む {arrow()}</a>' if work.ongoing else ''
+    last_label = '最新話' if work.ongoing else '最終話'
+    latest_link = f'<a class="text-link" href="../stories/{latest.slug}.html">{last_label}を読む {arrow()}</a>' if work.episodic else ''
     return page(work.title, f'''<div class="shell work-page">
       <a class="breadcrumb" href="../index.html#library">← 作品一覧</a>{continue_slot('../', work.slug)}
       <div class="book-layout"><header class="book-head"><span class="eyebrow">{e(work.genre)} / {e(work.status)}</span>
       <h1>{cover_title(work.title)}</h1><p class="book-description">{e(work.description)}</p>
-      <p class="muted">{'公開分' if work.ongoing else '全編'} 約{work.minutes}分</p>
+      <p class="muted">{'公開分' if work.ongoing else f'全{work.chapter_unit}'} 約{work.minutes}分</p>
       <div class="feature-actions"><a class="button primary" href="../stories/{first.slug}.html">はじめから読む <span aria-hidden="true">→</span></a>{latest_link}</div></header>
-      <section class="chapter-section" aria-labelledby="chapter-heading"><div class="section-heading"><h2 id="chapter-heading">目次</h2><span class="eyebrow">{len(work.stories):02d} {'EPISODES' if work.ongoing else 'PARTS'}</span></div>
+      <section class="chapter-section" aria-labelledby="chapter-heading"><div class="section-heading"><h2 id="chapter-heading">目次</h2><span class="eyebrow">{len(work.stories):02d} {'EPISODES' if work.episodic else 'PARTS'}</span></div>
       <ol class="chapter-list">{rows}</ol><p class="series-note">{'物語は続いています。' if work.ongoing else 'この作品は完結しています。'}</p></section></div>
       </div>''', f'works/{work.slug}.html', description=work.description)
 
@@ -202,7 +215,7 @@ def reading_dialogs(story, work):
         chapters = '<h3>作品の目次</h3><ol class="dialog-chapters">' + ''.join(links) + '</ol>'
     return f'''
     <dialog id="contents-dialog" aria-labelledby="contents-heading"><div class="dialog-heading"><h2 id="contents-heading">目次</h2><button class="close-dialog" data-close-dialog aria-label="目次を閉じる">×</button></div>
-    <nav aria-label="読書の目次"><h3>この{'編' if work and work.serial and not work.ongoing else '話'}の中で</h3><ol class="dialog-sections"><li><a href="#main" data-close-dialog>はじめへ</a></li>{sections}</ol>{chapters}</nav></dialog>
+    <nav aria-label="読書の目次"><h3>この{work.chapter_unit if work and work.serial else '話'}の中で</h3><ol class="dialog-sections"><li><a href="#main" data-close-dialog>はじめへ</a></li>{sections}</ol>{chapters}</nav></dialog>
     <dialog id="settings-dialog" aria-labelledby="settings-heading"><div class="dialog-heading"><h2 id="settings-heading">読みやすさ</h2><button class="close-dialog" data-close-dialog aria-label="設定を閉じる">×</button></div>
     <fieldset><legend>文字の大きさ</legend><div class="setting-options" data-setting="size"><button data-value="small">小</button><button data-value="medium">標準</button><button data-value="large">大</button><button data-value="xlarge">特大</button></div></fieldset>
     <fieldset><legend>書体</legend><div class="setting-options" data-setting="font"><button data-value="serif" class="serif">明朝</button><button data-value="sans">ゴシック</button></div></fieldset>
@@ -240,6 +253,8 @@ def story_page(story, work, all_works, *, archive=False, counterpart=False):
         onward = f'<a class="next-story" href="{next_story.slug}.html"><span class="eyebrow">続きへ</span><strong>{e(chapter_title(next_story))}</strong><span aria-hidden="true">→</span></a>'
     elif work and work.ongoing:
         onward = f'<p class="end-note">公開されている話は、ここまで。<br>続きは、作品の目次から。</p><a class="button" href="../{work.href}">作品の目次へ <span aria-hidden="true">→</span></a>'
+    elif work and work.episodic:
+        onward = f'<p class="end-mark">{e(work.status)}</p>'
     else:
         onward = '<p class="end-mark" aria-label="おわり">了</p>'
         if not archive and all_works:

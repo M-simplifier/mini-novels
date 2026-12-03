@@ -51,6 +51,7 @@
   "016_ship_without_a_front_01": {
     "slug": "ship-without-a-front",
     "genre": "SF",
+    "completed": true,
     "description": "記憶を失ったイオが目覚めたのは、二人きりの環状船。銀河を眺めるミラとの会話から、長い漂流の一日が始まる。"
   }
 }
